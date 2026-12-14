@@ -26,7 +26,7 @@ CONTENTS="${APP_DIR}/Contents"
 log() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 
 rm -rf "${BUILD_DIR}"
-mkdir -p "${BUILD_DIR}" "${CONTENTS}/MacOS" "${CONTENTS}/Resources/web"
+mkdir -p "${BUILD_DIR}" "${CONTENTS}/MacOS" "${CONTENTS}/Resources/web/js"
 
 # ------------------------------------------------------------------ icon ---
 if [ ! -f "${BUILD_DIR}/AppIcon.icns" ]; then
@@ -85,10 +85,11 @@ printf 'APPL????' > "${CONTENTS}/PkgInfo"
 if [ -f "${BUILD_DIR}/AppIcon.icns" ]; then
   cp "${BUILD_DIR}/AppIcon.icns" "${CONTENTS}/Resources/AppIcon.icns"
 fi
-cp web/index.html web/app.js web/style.css web/shell.css web/doing.css web/nesting.css web/xp.css \
+cp web/index.html web/style.css web/shell.css web/doing.css web/nesting.css web/xp.css \
    web/stats.css web/adhd.css web/ai.css web/dense.css web/fold.css \
    web/react.production.min.js web/react-dom.production.min.js \
    "${CONTENTS}/Resources/web/"
+cp web/js/*.js "${CONTENTS}/Resources/web/js/"
 
 # Ad-hoc signature: enough for a locally built app to launch without prompts.
 codesign --force --deep --sign - "${APP_DIR}" 2>/dev/null || log "codesign skipped"

@@ -51,7 +51,7 @@
  * One row: label + task path + "more" note on the left, the two buttons
  * on the right at their full 44px height. A long path ellipsizes to one
  * line instead of pushing the buttons onto a second row; the full path
- * is in the title tooltip (set in app.js).
+ * is in the title tooltip (set in panel.js).
  */
 
 .dtl-now {

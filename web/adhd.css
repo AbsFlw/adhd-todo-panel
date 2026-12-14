@@ -15,9 +15,9 @@
  *     halftone grain, no hazard stripes. System sans throughout, 15px
  *     body type with room to breathe, rounded corners, pill buttons, and
  *     one soft shadow (the window gives the card 14px of stage on every
- *     side for it; see SHADOW_PAD in app.js).
+ *     side for it; see SHADOW_PAD in web/js/00-core.js).
  *   - Attention: exactly one accent-coloured thing at a time — the "now"
- *     strip (app.js) naming the first in-progress task. Everything else
+ *     strip (panel.js) naming the first in-progress task. Everything else
  *     is ink on paper. The archive starts folded away, in-progress rows
  *     use a flat tint instead of stripes, and celebrations are small.
  *   - Targets: 26px checkboxes, 30px header buttons, 44px+ primary
@@ -565,7 +565,7 @@
 .dtl-nowSplit:hover { background: var(--dtl-panel); }
 
 /* Nothing in progress: the strip shrinks to one quiet line about today, or
- * (in app.js) does not render at all. Encouragement, not another plate. */
+ * (in panel.js) does not render at all. Encouragement, not another plate. */
 .dtl-nowCalm {
   padding: 10px 14px;
   color: var(--dtl-ink);
@@ -797,7 +797,7 @@
 }
 
 /* ------------------------------------------------------------- the archive
- * Folded by default (app.js): the heading and its count stay, the rows wait
+ * Folded by default (panel.js): the heading and its count stay, the rows wait
  * behind the toggle. They remain in the document — and in the DOM — so
  * restoring one is still a checkbox away once the section is opened.
  */
@@ -956,7 +956,7 @@
 
 /* ------------------------------------------------------- drag-nest plates */
 
-/* The ghost's fallback tokens (before app.js copies the live ones onto
+/* The ghost's fallback tokens (before the drag code copies the live ones onto
  * it) pointed at the old phantom red; repoint them the same way. */
 .dtl-ghost {
   --dtl-red: #2b6cb0;

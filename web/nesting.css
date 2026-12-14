@@ -99,7 +99,7 @@
 }
 
 /* The plate that follows the pointer. It lives on <body>, outside the card, so
-   app.js copies the active theme tokens onto it inline; the fallbacks below
+   the drag code (web/js/12-panel-drag.js) copies the active theme tokens onto it inline; the fallbacks below
    only cover the moment before that happens. */
 .dtl-ghost {
   --dtl-red: #e60012;

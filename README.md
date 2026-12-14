@@ -88,7 +88,7 @@
 **任务功能**（与插件一致）
 添加、完成/移回、子任务、双击重命名、折叠子任务、删除并撤销、清除已完成。
 
-**ADHD 友好的界面**（`web/adhd.css` 一层覆盖样式 + `app.js` 的几处行为；视觉语言已完全脱离插件的 Persona 5 红黑印刷风，换成低刺激的 calm 设计）
+**ADHD 友好的界面**（`web/adhd.css` 一层覆盖样式 + `web/js/13-panel.js` 等几处行为；视觉语言已完全脱离插件的 Persona 5 红黑印刷风，换成低刺激的 calm 设计）
 
 设计出发点不是好看，是别让面板去考用户的记忆力、时间感和自控力：
 
@@ -197,8 +197,14 @@ node test/ai-breakdown.mjs
 Sources/
   main.swift            入口：以“配件”方式启动（无 Dock 图标）
   AppDelegate.swift     菜单栏图标、全局快捷键、主菜单（编辑菜单让复制粘贴可用）
-  PanelController.swift 面板/WebView、置顶、拖动、尺寸、存储、原生⇄页面桥接、AI 设置与请求代理、
-                        点击别处/失活时触发收起
+  Preferences.swift     UserDefaults 键与默认值、共享常量、语言解析
+  TodoPanel.swift       NSPanel 子类、其 WKWebView、激活应用
+  PanelController.swift 控制器核心：生命周期、显隐、置顶、外观、折叠态镜像
+  PanelPlacement.swift  框架恢复/尺寸跟随、屏幕钳制、窗口拖动（扩展）
+  PanelStorage.swift    文档落盘：首次导入、原子读写（扩展）
+  PanelPageBridge.swift 原生⇄页面桥接：evaluate/推送、消息分发、导航（扩展）
+  LocalAIProxy.swift    本地 AI 请求的 URLSession 代理、设置快照（扩展）
+  PanelCollapse.swift   点击别处/失活时触发收起、折叠状态、右键菜单（扩展）
 web/
   index.html            页面外壳
   style.css             插件样式表原样提取，未做任何修改
@@ -215,10 +221,26 @@ web/
                         的紧凑任务行、层级/可直接做视图切换与平铺列表的样式
   fold.css                折叠徽章的「正在做」行（在 dense.css 之上加一层）：
                         定宽徽章、路径省略截断、点击展开
-  app.js                插件的任务逻辑与 UI + 原生桥接 + 聚焦条/完成撤销/归档折叠
-                        + AI 拆解状态机、提示词与解析、本地模型客户端（原生代理/浏览器直连）
-                        + 失焦收起命令与折叠 Doing 行
-  react*.js             React 18 UMD（供 app.js 使用）
+  js/                   按关注点拆分的页面逻辑（经典脚本注册到 window.TodoApp，
+                        按依赖顺序在 index.html 中加载；不用 ES Module 是因为
+                        file:// 来源下会被拦截）：
+    00-core.js          React 绑定与共享常量
+    01-i18n.js          中英字符串表与 translateFor
+    02-bridge.js        原生桥接（消息发送 + window.__todo 页面侧宿主）
+    03-ai-client.js     本地模型客户端：设置归一化、请求分发、提示词、回复解析
+    04-document.js      任务文档：规范化、树查询、DOING 推导、经验/连击、每日完成计数
+    05-stats.js         统计视图模型：区间切分、汇总、连续天数、标签/提示文案
+    06-tree.js          树操作：complete/restore、嵌套移动、查找/替换
+    07-glyphs.js        SVG 字形
+    08-task-list.js     任务行组件：行内编辑/新增、层级列表、平铺列表
+    09-stats-panel.js   统计图表组件
+    10-ai-panels.js     AI 拆解卡片与 AI 设置面板组件
+    11-panel-ai.js      AI 拆解状态机（以工厂形式接收 Panel 的 refs/setters）
+    12-panel-drag.js    拖成子任务的手势机器（同上为工厂）
+    13-panel.js         Panel 组件：状态、订阅、任务动作、窗口拖动、渲染、聚焦条/
+                        完成撤销/归档折叠、失焦收起命令、折叠 Doing 行
+    14-boot.js          启动：右键菜单抑制、bridge.ready、挂载根组件
+  react*.js             React 18 UMD（供 js/ 使用）
 ```
 
 ## 实现要点
