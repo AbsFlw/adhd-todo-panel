@@ -20,16 +20,18 @@
   var aiSeq = 0
   var aiModelCache = { baseURL: null, model: null }
 
-  /** @returns {{baseURL: string, model: string, apiKey: string}} */
+  /** @returns {{baseURL: string, model: string, apiKey: string, dailySummaryEnabled: boolean}} */
   function defaultAiSettings() {
-    return { baseURL: AI_DEFAULT_BASE_URL, model: '', apiKey: '' }
+    return { baseURL: AI_DEFAULT_BASE_URL, model: '', apiKey: '', dailySummaryEnabled: true }
   }
 
   /**
    * Normalize whatever settings arrived (storage, form fields): a bare host
    * gets `/v1` appended, trailing slashes go, empty means the default.
+   * The daily 23:59 wrap-up defaults on: settings written before the
+   * switch existed carry no field, and absence must not read as "off".
    * @param {unknown} value
-   * @returns {{baseURL: string, model: string, apiKey: string}}
+   * @returns {{baseURL: string, model: string, apiKey: string, dailySummaryEnabled: boolean}}
    */
   function normalizeAiSettings(value) {
     var settings = value !== null && typeof value === 'object' ? value : {}
@@ -44,6 +46,7 @@
       baseURL: baseURL,
       model: typeof settings.model === 'string' ? settings.model.trim() : '',
       apiKey: typeof settings.apiKey === 'string' ? settings.apiKey.trim() : '',
+      dailySummaryEnabled: settings.dailySummaryEnabled !== false,
     }
   }
 
@@ -319,6 +322,107 @@
     throw new Error('AI reply had neither steps nor questions')
   }
 
+  // ---------------------------------------------------------- daily wrap-up --
+  // The 23:59 summary is deliberately *not* JSON: it is a short piece of
+  // prose the user reads once in the statistics view, so the model returns
+  // plain text and the parser only has to see through code fences or a
+  // stray heading. The prompt is strict about facts — the model may only
+  // celebrate what the tally and the day's completed titles actually say —
+  // and about tone: reward-like and specific, never shaming, comparative
+  // or homework-like. Anything unfinished may only be mentioned as
+  // already started, never as a debt.
+
+  /**
+   * Messages for one daily reward wrap-up.
+   * @param {string} lang 'zh' | 'en'
+   * @param {{day: string, count: number, streak: number, level: number, titles: string[], titlesTruncated: boolean, doingTitles: string[]}} context
+   * @returns {{role: string, content: string}[]}
+   */
+  function buildDailySummaryMessages(lang, context) {
+    var system = lang === 'en'
+      ? [
+          'You write the end-of-day reward wrap-up for a user with ADHD. Reply with ONE short piece of plain text only — no JSON, no Markdown, no list, no heading.',
+          'Your job: say clearly what this user actually finished today, and praise it specifically, the way a game results screen settles up — real, earned recognition, not flattery.',
+          'Facts are strict: use only the completed items and numbers given below. Never invent tasks, never describe in-progress work as finished, and when titles are unavailable (say so in the data) talk only about the count — do not guess what was done.',
+          'Tone rules: name one or two concrete small actions and what finishing them means; small steps count, and finishing one row of a bigger thing counts too. Never shame, compare, or lecture; no "should", "must", or "try harder next time". Unfinished work may only be mentioned as already started — or not at all. End with one clear sentence of earned praise.',
+          'Length: 2-4 sentences, about 50-90 words, in the language of the interface.',
+        ].join('\n')
+      : [
+          '你是为 ADHD 用户写每日结尾奖励小结的助手。只输出一段简短纯文本，不要 JSON，不要 Markdown，不要列表，不要标题。',
+          '你的任务：把用户今天实际完成的事情说清楚，并给予具体、真实、奖励式的肯定——像游戏结算画面一样，让用户看见自己确实做完了什么；不要空泛奉承。',
+          '事实规则：只能使用下面给出的完成项和数字，不要编造没完成的事，不要把进行中说成已完成；数据里说明标题不可用时只能按数量总结，不要猜具体做了什么。可以点名一两个最具体的小动作，说明它们难在何处、做成意味着什么。',
+          '语气规则：不羞辱、不比较、不说教，不写「应该」「必须」「下次要努力」这类话；小步也算数，整件事没做完、完成其中一行同样值得肯定。未完成的事只能说成「已经开始了」，或者干脆不提。最后以一句明确的肯定收尾。',
+          '篇幅：2-4 句，约 80-160 个汉字，用界面相同的语言。',
+        ].join('\n')
+    var lines = [(lang === 'en' ? 'Date: ' : '日期：') + context.day]
+    lines.push(lang === 'en'
+      ? 'Rows finished today (the tally is authoritative): ' + context.count
+      : '今天完成的项数（以记录为准）：' + context.count)
+    if (context.count > 0) {
+      lines.push(lang === 'en'
+        ? 'Experience earned today: +' + context.count + ' (one point per finished row)'
+        : '今天获得的经验：+' + context.count + '（每完成一行 1 点）')
+    }
+    if (context.level > 0) {
+      lines.push(lang === 'en'
+        ? 'Level at the end of this day: Lv.' + context.level
+        : '截至今天结束的等级：Lv.' + context.level)
+    }
+    if (context.streak > 0) {
+      lines.push(lang === 'en'
+        ? 'Consecutive days with a finish, ending this day: ' + context.streak
+        : '截至今天的连续完成天数：' + context.streak)
+    }
+    if (context.titles.length > 0) {
+      lines.push(lang === 'en'
+        ? 'Finished today, in the order they happened (a path names the larger piece of work):'
+        : '今天完成的事（按发生顺序，路径表示属于哪件大事）：')
+      context.titles.forEach(function (title) { lines.push('- ' + title) })
+      if (context.titlesTruncated) {
+        lines.push(lang === 'en'
+          ? '(Further finished items exist but are not listed; the count above already includes them.)'
+          : '（还有更多完成项未逐一列出，上面的总数已包含它们。）')
+      }
+    } else if (context.count > 0) {
+      lines.push(lang === 'en'
+        ? 'Finished titles are unavailable (the archive entries are gone); summarise by count only and do not guess concrete items.'
+        : '完成项的标题不可用（归档行已被清除）；只能按数量总结，不要猜具体做了什么。')
+    }
+    if (context.doingTitles.length > 0) {
+      lines.push(lang === 'en'
+        ? 'Currently in progress (already started — never describe these as finished):'
+        : '当前进行中（已经开始的事——不要说成已完成）：')
+      context.doingTitles.forEach(function (title) { lines.push('- ' + title) })
+    }
+    lines.push(lang === 'en'
+      ? 'Write the reward wrap-up for this day now.'
+      : '请写这一天的每日奖励小结。')
+    return [
+      { role: 'system', content: system },
+      { role: 'user', content: lines.join('\n') },
+    ]
+  }
+
+  /**
+   * Tolerant cleanup of the model's prose reply: code fences and a leading
+   * label are stripped, whitespace is collapsed to one paragraph, and the
+   * result is capped at the stored length. Throws like the breakdown
+   * parser, so the caller lands in the same failed/retry state;
+   * @param {unknown} content
+   * @returns {string}
+   */
+  function parseDailySummary(content) {
+    if (typeof content !== 'string' || content.trim() === '') throw new Error('empty AI reply')
+    var text = content.replace(/```(?:\w+)?/gi, '')
+    text = text.replace(/^\s*(?:今日小结|每日小结|今日总结|每日奖励小结|今天的总结|奖励小结|today'?s wrap-up|daily summary|reward wrap-up)\s*[:：\-—]\s*/i, '')
+    text = text.replace(/\s+/g, ' ').trim()
+    if (text.length >= 2 && text.charAt(0) === '"' && text.charAt(text.length - 1) === '"') {
+      text = text.slice(1, -1).trim()
+    }
+    if (text === '') throw new Error('empty AI reply')
+    return text.length > 800 ? text.slice(0, 800).trim() : text
+  }
+
   TodoApp.ai = {
     AI_DEFAULT_BASE_URL: AI_DEFAULT_BASE_URL,
     AI_TIMEOUT_MS: AI_TIMEOUT_MS,
@@ -332,5 +436,7 @@
     aiText: aiText,
     aiMinutes: aiMinutes,
     parseAiBreakdown: parseAiBreakdown,
+    buildDailySummaryMessages: buildDailySummaryMessages,
+    parseDailySummary: parseDailySummary,
   }
 })()

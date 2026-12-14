@@ -28,20 +28,22 @@
     return { id: makeId(), title: title, children: [], collapsed: false, doing: false }
   }
 
-  /** @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number, history: Record<string, number>}} */
+  /** @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number, history: Record<string, number>, completionLog: Record<string, object[]>, dailySummaries: Record<string, object>}} */
   function emptyDocument() {
-    return { version: 2, tasks: [], completed: [], collapsed: false, xp: 0, history: {} }
+    return { version: 2, tasks: [], completed: [], collapsed: false, xp: 0, history: {}, completionLog: {}, dailySummaries: {} }
   }
 
   /**
    * The document shape the shell persists.
    *
-   * `xp` and `history` are later additions, like the per-task DOING marks:
-   * extra fields the Harness plugin ignores. Every write path builds the
-   * document through here, so neither the total nor the per-day tally can be
-   * dropped on one path and silently reset on the next launch.
-   * @param {{tasks: any[], completed: any[], collapsed: boolean, xp?: number, history?: Record<string, number>}} state
-   * @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number, history: Record<string, number>}}
+   * `xp`, `history`, `completionLog` and `dailySummaries` are later
+   * additions, like the per-task DOING marks: extra fields the Harness
+   * plugin ignores. Every write path builds the document through here, so
+   * neither the total, the per-day tally, the completion log nor the
+   * daily wrap-ups can be dropped on one path and silently reset on the
+   * next launch.
+   * @param {{tasks: any[], completed: any[], collapsed: boolean, xp?: number, history?: Record<string, number>, completionLog?: Record<string, object[]>, dailySummaries?: Record<string, object>}} state
+   * @returns {{version: number, tasks: any[], completed: any[], collapsed: boolean, xp: number, history: Record<string, number>, completionLog: Record<string, object[]>, dailySummaries: Record<string, object>}}
    */
   function documentOf(state) {
     return {
@@ -51,6 +53,8 @@
       collapsed: state.collapsed,
       xp: xpValue(state.xp),
       history: historyValue(state.history),
+      completionLog: completionLogValue(state.completionLog),
+      dailySummaries: dailySummariesValue(state.dailySummaries),
     }
   }
 
@@ -117,6 +121,22 @@
     // when it is absent, because clearing the archive must not wipe the past.
     var hasHistory = isTally(source.history)
     var history = hasHistory ? historyValue(source.history) : historyFromArchive(completed)
+    // The completion log (which titled rows finished on which day) arrived
+    // after the tally. Same rule as the tally: a file without one gets it
+    // rebuilt from its archive, a file carrying the field — even empty —
+    // is taken at its word, because the log deliberately outlives archive
+    // rows that "clear completed" deletes.
+    var hasLog = isCompletionLog(source.completionLog)
+    var completionLog = hasLog ? completionLogValue(source.completionLog) : completionLogFromArchive(completed)
+    // Daily wrap-ups arrived later still. A file without them simply has
+    // none yet — the 23:59 scheduler (or the launch catch-up) writes the
+    // first one when its day comes due; nothing is backfilled, because a
+    // wrap-up invented today for last month would not be a diary entry.
+    var dailySummaries = dailySummariesValue(source.dailySummaries)
+    var rawSummaryCount = typeof source.dailySummaries === 'object' && source.dailySummaries !== null
+      && !Array.isArray(source.dailySummaries)
+      ? Object.keys(source.dailySummaries).length
+      : 0
     return {
       state: {
         version: 2,
@@ -125,8 +145,12 @@
         collapsed: source.collapsed === true,
         xp: xp,
         history: history,
+        completionLog: completionLog,
+        dailySummaries: dailySummaries,
       },
-      repaired: synced !== tasks || (!hasXp && xp > 0) || (!hasHistory && historyDays(history) > 0),
+      repaired: synced !== tasks || (!hasXp && xp > 0) || (!hasHistory && historyDays(history) > 0)
+        || (!hasLog && completionLogDays(completionLog) > 0)
+        || Object.keys(dailySummaries).length !== rawSummaryCount,
     }
   }
 
@@ -527,6 +551,321 @@
     return tally
   }
 
+  // ---------------------------------------------------------- completion log --
+  // Which titled rows finished on which day, grouped by local day:
+  // `{ 'YYYY-MM-DD': [{ at, id, label }] }`. The tally (`history`) knows
+  // how many rows finished each day but not what they were, and the
+  // archive knows the titles only until "clear completed" or deleting an
+  // archived row takes them away — too fragile for the 23:59 wrap-up,
+  // which runs hours after the last checkbox. So every completion also
+  // lands here, at the same moment and from the same branch flattening
+  // the tally counts. It follows the tally's rules exactly: restoring a
+  // task removes its rows again (it did not finish after all), while
+  // deleting an archived row or clearing the archive leaves the log —
+  // and the day — untouched. The archive is what the UI shows; this log
+  // is what the day remembers.
+
+  /** Most finished rows remembered for one day; older ones age out of the file. */
+  var COMPLETION_LOG_DAY_CAP = 200
+
+  /**
+   * Whether a stored value is an actual log rather than a missing field.
+   * An empty object still counts (present on purpose), mirroring isTally.
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  function isCompletionLog(value) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    var keys = Object.keys(value)
+    if (keys.length === 0) return true
+    for (var i = 0; i < keys.length; i += 1) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(keys[i])) return true
+    }
+    return false
+  }
+
+  /**
+   * Sanitize one log row, or null when there is no usable label.
+   * @param {unknown} value
+   * @returns {{at: number, id: string, label: string} | null}
+   */
+  function completionLogEntry(value) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+    var entry = /** @type {{at?: unknown, id?: unknown, label?: unknown, title?: unknown}} */ (value)
+    var rawLabel = typeof entry.label === 'string' ? entry.label
+      : typeof entry.title === 'string' ? entry.title : ''
+    var label = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 200)
+    if (label === '') return null
+    return {
+      at: typeof entry.at === 'number' && isFinite(entry.at) ? entry.at : 0,
+      id: typeof entry.id === 'string' ? entry.id : '',
+      label: label,
+    }
+  }
+
+  /**
+   * Sanitize a stored log into day-grouped rows in completion order
+   * (each day sorted by timestamp, capped at the most recent rows).
+   * @param {unknown} value
+   * @returns {Record<string, object[]>}
+   */
+  function completionLogValue(value) {
+    var log = {}
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return log
+    for (var key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue
+      var raw = value[key]
+      if (!Array.isArray(raw)) continue
+      var rows = []
+      raw.forEach(function (item) {
+        var row = completionLogEntry(item)
+        if (row !== null) rows.push(row)
+      })
+      rows.sort(function (a, b) { return a.at - b.at })
+      if (rows.length > COMPLETION_LOG_DAY_CAP) rows = rows.slice(rows.length - COMPLETION_LOG_DAY_CAP)
+      if (rows.length > 0) log[key] = rows
+    }
+    return log
+  }
+
+  /** @param {Record<string, object[]>} log @returns {number} days with anything logged. */
+  function completionLogDays(log) {
+    var days = 0
+    for (var key in log) {
+      if (Object.prototype.hasOwnProperty.call(log, key)) days += 1
+    }
+    return days
+  }
+
+  /**
+   * The log rows one finished branch contributes: itself first, then every
+   * row inside it in tree order, each labelled with its ancestor path —
+   * the same flattening (and therefore the same count) as the tally award.
+   * @param {any} node
+   * @param {string[]} trail ancestor titles above the branch
+   * @param {number} at the one completion timestamp for the whole branch
+   * @returns {{at: number, id: string, label: string}[]}
+   */
+  function completionEntriesForNode(node, trail, at) {
+    var rows = []
+    var visit = function (current, path) {
+      if (typeof current !== 'object' || current === null || typeof current.title !== 'string') return
+      rows.push({
+        at: at,
+        id: typeof current.id === 'string' ? current.id : '',
+        label: path.concat(current.title).join(' › '),
+      })
+      var children = Array.isArray(current.children) ? current.children : []
+      for (var i = 0; i < children.length; i += 1) visit(children[i], path.concat(current.title))
+    }
+    visit(node, trail)
+    return rows
+  }
+
+  /**
+   * A new log with one completion appended to its day. Days are capped by
+   * dropping the oldest rows, so a runaway day cannot bloat the file.
+   * @param {Record<string, object[]> | undefined} log
+   * @param {string} day YYYY-MM-DD
+   * @param {object[]} rows
+   * @returns {Record<string, object[]>}
+   */
+  function appendCompletions(log, day, rows) {
+    var next = completionLogValue(log)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Array.isArray(rows) || rows.length === 0) return next
+    var clean = []
+    rows.forEach(function (item) {
+      var row = completionLogEntry(item)
+      if (row !== null) clean.push(row)
+    })
+    if (clean.length === 0) return next
+    var dayRows = (next[day] || []).concat(clean)
+    dayRows.sort(function (a, b) { return a.at - b.at })
+    if (dayRows.length > COMPLETION_LOG_DAY_CAP) {
+      dayRows = dayRows.slice(dayRows.length - COMPLETION_LOG_DAY_CAP)
+    }
+    next[day] = dayRows
+    return next
+  }
+
+  /**
+   * A new log with every row belonging to `ids` removed (a restore: those
+   * rows are open tasks again, so the day gives them back exactly like the
+   * tally does). Days that empty out are dropped.
+   * @param {Record<string, object[]> | undefined} log
+   * @param {string[]} ids
+   * @returns {Record<string, object[]>}
+   */
+  function removeCompletions(log, ids) {
+    var next = completionLogValue(log)
+    if (!Array.isArray(ids) || ids.length === 0) return next
+    var drop = {}
+    ids.forEach(function (id) { if (typeof id === 'string' && id !== '') drop[id] = true })
+    for (var day in next) {
+      if (!Object.prototype.hasOwnProperty.call(next, day)) continue
+      var kept = next[day].filter(function (row) { return drop[row.id] !== true })
+      if (kept.length > 0) next[day] = kept
+      else delete next[day]
+    }
+    return next
+  }
+
+  /**
+   * The log a document implies, for files written before the log existed.
+   * Archive rows carry their completion moment, so each branch's rows are
+   * filed under the day they finished — walk the newest-first archive
+   * backwards so each day reads in the order things happened.
+   * @param {any[]} entries
+   * @returns {Record<string, object[]>}
+   */
+  function completionLogFromArchive(entries) {
+    var log = {}
+    var list = Array.isArray(entries) ? entries : []
+    for (var i = list.length - 1; i >= 0; i -= 1) {
+      var entry = list[i]
+      var at = typeof entry.at === 'number' && isFinite(entry.at) ? entry.at : Date.now()
+      var trail = Array.isArray(entry.path)
+        ? entry.path.filter(function (part) { return typeof part === 'string' })
+        : []
+      var rows = completionEntriesForNode(entry.task, trail, at)
+      var day = dayKeyAt(at)
+      log[day] = (log[day] || []).concat(rows)
+    }
+    return completionLogValue(log)
+  }
+
+  // ---------------------------------------------------------- daily wrap-up --
+  // One short reward-style summary per finished day, generated at 23:59 (or
+  // caught up on the next launch) and shown in the statistics view. Like
+  // `xp` and `history` it is a plain extra document field the plugin
+  // ignores, and like them it is history rather than state: the entry
+  // snapshots the day's count, streak and level at generation time, so
+  // restoring an old task afterwards cannot rewrite what the day was
+  // celebrated for. The text itself is written by the local model from the
+  // day's completed titles (see buildDailySummaryMessages); a day with no
+  // finishes at all stores a local rest note instead and never calls AI.
+
+  /** @param {unknown} value @returns {number} a non-negative whole snapshot number. */
+  function summaryCount(value, fallback) {
+    return typeof value === 'number' && isFinite(value) && value >= (fallback || 0)
+      ? Math.floor(value)
+      : (fallback || 0)
+  }
+
+  /**
+   * Sanitize one stored wrap-up, or null when there is no usable text.
+   * @param {unknown} value
+   * @returns {{text: string, at: number, count: number, streak: number, level: number, source: string} | null}
+   */
+  function dailySummaryEntry(value) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+    var entry = /** @type {{text?: unknown, at?: unknown, count?: unknown, streak?: unknown, level?: unknown, source?: unknown}} */ (value)
+    var text = typeof entry.text === 'string' ? entry.text.replace(/\s+/g, ' ').trim().slice(0, 800) : ''
+    if (text === '') return null
+    return {
+      text: text,
+      at: typeof entry.at === 'number' && isFinite(entry.at) ? entry.at : 0,
+      count: summaryCount(entry.count, 0),
+      streak: summaryCount(entry.streak, 0),
+      level: Math.max(1, summaryCount(entry.level, 0)),
+      source: entry.source === 'local' ? 'local' : 'ai',
+    }
+  }
+
+  /**
+   * Sanitize a stored wrap-up map into `{ 'YYYY-MM-DD': entry }`.
+   * @param {unknown} value
+   * @returns {Record<string, object>}
+   */
+  function dailySummariesValue(value) {
+    var summaries = {}
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return summaries
+    for (var key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue
+      var entry = dailySummaryEntry(value[key])
+      if (entry !== null) summaries[key] = entry
+    }
+    return summaries
+  }
+
+  /**
+   * The newest day (YYYY-MM-DD) that carries a wrap-up, or null.
+   * Day keys sort lexicographically, so the maximum key is the latest day.
+   * @param {Record<string, object> | undefined} summaries
+   * @returns {string | null}
+   */
+  function latestDailySummaryDay(summaries) {
+    var all = dailySummariesValue(summaries)
+    var latest = null
+    for (var key in all) {
+      if (!Object.prototype.hasOwnProperty.call(all, key)) continue
+      if (latest === null || key > latest) latest = key
+    }
+    return latest
+  }
+
+  /**
+   * A new wrap-up map with one day's entry written (or replaced on
+   * regenerate). The previous map is never mutated.
+   * @param {Record<string, object> | undefined} summaries
+   * @param {string} day
+   * @param {object} entry
+   * @returns {Record<string, object>}
+   */
+  function withDailySummary(summaries, day, entry) {
+    var all = dailySummariesValue(summaries)
+    var clean = dailySummaryEntry(entry)
+    if (clean !== null && /^\d{4}-\d{2}-\d{2}$/.test(day)) all[day] = clean
+    return all
+  }
+
+  /**
+   * Every row finished on one local day, as path labels in completion order.
+   *
+   * The completion log is the primary source: its rows survive "clear
+   * completed" and archive-row deletes, which is exactly the gap between
+   * the evening's last checkbox and the 23:59 wrap-up. The archive is the
+   * fallback for a day the log has nothing for (a document that carried an
+   * explicit empty log, say) — it is newest-first, so it is walked
+   * backwards to read the day the way it happened. A finished branch
+   * contributes every row inside it — the same rows the tally and the
+   * experience award count — each prefixed with its ancestor trail so a
+   * subtask still says which piece of work it belonged to.
+   * @param {any[]} completed
+   * @param {string} day YYYY-MM-DD
+   * @param {Record<string, object[]>} [log] the completion log, when the caller has it
+   * @returns {string[]}
+   */
+  function completedTitlesOnDay(completed, day, log) {
+    if (log !== undefined && log !== null) {
+      var logged = completionLogValue(log)[day]
+      if (logged !== undefined && logged.length > 0) {
+        return logged.map(function (row) { return row.label })
+      }
+    }
+    var titles = []
+    var list = Array.isArray(completed) ? completed : []
+    var visit = function (node, trail) {
+      if (typeof node !== 'object' || node === null || typeof node.title !== 'string') return
+      titles.push(trail.concat(node.title).join(' › '))
+      var children = Array.isArray(node.children) ? node.children : []
+      for (var i = 0; i < children.length; i += 1) visit(children[i], trail.concat(node.title))
+    }
+    for (var index = list.length - 1; index >= 0; index -= 1) {
+      var entry = list[index]
+      if (typeof entry !== 'object' || entry === null) continue
+      if (typeof entry.at !== 'number' || !isFinite(entry.at)) continue
+      if (dayKeyAt(entry.at) !== day) continue
+      var trail = Array.isArray(entry.path)
+        ? entry.path.filter(function (part) { return typeof part === 'string' })
+        : []
+      visit(entry.task, trail)
+    }
+    return titles
+  }
+
   TodoApp.document = {
     makeId: makeId,
     makeNode: makeNode,
@@ -562,5 +901,19 @@
     historyOn: historyOn,
     historyDays: historyDays,
     historyFromArchive: historyFromArchive,
+    COMPLETION_LOG_DAY_CAP: COMPLETION_LOG_DAY_CAP,
+    isCompletionLog: isCompletionLog,
+    completionLogEntry: completionLogEntry,
+    completionLogValue: completionLogValue,
+    completionLogDays: completionLogDays,
+    completionEntriesForNode: completionEntriesForNode,
+    appendCompletions: appendCompletions,
+    removeCompletions: removeCompletions,
+    completionLogFromArchive: completionLogFromArchive,
+    dailySummaryEntry: dailySummaryEntry,
+    dailySummariesValue: dailySummariesValue,
+    latestDailySummaryDay: latestDailySummaryDay,
+    withDailySummary: withDailySummary,
+    completedTitlesOnDay: completedTitlesOnDay,
   }
 })()

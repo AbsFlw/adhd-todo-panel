@@ -49,6 +49,77 @@
     return Math.max(1000, tomorrow.getTime() - current.getTime())
   }
 
+  // ------------------------------------------------------------ daily wrap-up --
+  // The wrap-up is written for a day that is over (or within its last
+  // minute): at 23:59 local time the scheduler fires for *today*; at any
+  // earlier moment the most recent day still lacking a wrap-up is
+  // *yesterday*, which is what makes the launch catch-up work — a missed
+  // 23:59 (app quit, Mac asleep) is generated for yesterday on the next
+  // launch instead of being lost, and a normal morning never summarises a
+  // day that has barely started.
+
+  /** The local time of day the wrap-up is generated. */
+  var SUMMARY_HOUR = 23
+  var SUMMARY_MINUTE = 59
+
+  /** @param {Date} date @returns {Date} that local day at 23:59:00. */
+  function summaryTimeOn(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate(), SUMMARY_HOUR, SUMMARY_MINUTE, 0, 0)
+  }
+
+  /** @param {Date} [now] @returns {number} milliseconds until the next local 23:59. */
+  function msUntilSummaryTime(now) {
+    var current = now === undefined ? new Date() : now
+    var target = summaryTimeOn(current)
+    if (target.getTime() <= current.getTime()) target = summaryTimeOn(shiftDay(current, 1))
+    return Math.max(1000, target.getTime() - current.getTime())
+  }
+
+  /**
+   * The day whose wrap-up is due right now: today once 23:59 has passed,
+   * otherwise yesterday (the catch-up case).
+   * @param {Date} [now]
+   * @returns {string} YYYY-MM-DD
+   */
+  function dueSummaryDay(now) {
+    var current = now === undefined ? new Date() : now
+    if (current.getTime() >= summaryTimeOn(current).getTime()) return dayKeyOf(current)
+    return dayKeyOf(shiftDay(current, -1))
+  }
+
+  /**
+   * The local date a day key names, at 23:59 (end-of-day reading), or null
+   * for a malformed key. Constructed from parts so no timezone shift can
+   * move it to a neighbouring day.
+   * @param {string} key YYYY-MM-DD
+   * @returns {Date | null}
+   */
+  function dateOfDayKey(key) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key)
+    if (match === null) return null
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), SUMMARY_HOUR, SUMMARY_MINUTE, 0, 0)
+  }
+
+  /**
+   * Experience earned up to and including one day — the tally summed over
+   * every day key on or before it. One finished row is one experience
+   * point (see awardOf), so this is the level the user stood at when that
+   * day ended, even if the wrap-up is only generated the next morning
+   * after more work has landed on today.
+   * @param {Record<string, number> | undefined} history
+   * @param {string} day YYYY-MM-DD
+   * @returns {number}
+   */
+  function xpThroughDay(history, day) {
+    var tally = historyValue(history)
+    var total = 0
+    for (var key in tally) {
+      if (!Object.prototype.hasOwnProperty.call(tally, key)) continue
+      if (key <= day) total += tally[key]
+    }
+    return total
+  }
+
   /** @param {Date} start @param {Date} end @returns {number} whole days covered, inclusive. */
   function daysBetween(start, end) {
     return Math.round((startOfDay(end).getTime() - startOfDay(start).getTime()) / 86400000) + 1
@@ -291,6 +362,13 @@
     startOfDay: startOfDay,
     shiftDay: shiftDay,
     msUntilTomorrow: msUntilTomorrow,
+    SUMMARY_HOUR: SUMMARY_HOUR,
+    SUMMARY_MINUTE: SUMMARY_MINUTE,
+    summaryTimeOn: summaryTimeOn,
+    msUntilSummaryTime: msUntilSummaryTime,
+    dueSummaryDay: dueSummaryDay,
+    dateOfDayKey: dateOfDayKey,
+    xpThroughDay: xpThroughDay,
     daysBetween: daysBetween,
     sumDays: sumDays,
     statsColumns: statsColumns,

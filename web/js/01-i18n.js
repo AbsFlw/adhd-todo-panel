@@ -147,6 +147,19 @@
     aiTestOk: 'Connected. Model: {model}',
     aiSave: 'Save',
     aiSaved: 'Saved',
+    dailySummaryTitle: "Today's wrap-up",
+    dailySummaryGenerating: 'Writing the wrap-up…',
+    dailySummaryFailed: 'The wrap-up did not come back: {error}',
+    dailySummaryEmptyHint: 'After 23:59 this section holds a short reward wrap-up — today’s finishes, said out loud.',
+    dailySummaryDisabledHint: 'Daily wrap-ups are off. Turn them on in AI settings.',
+    dailySummaryRegenerate: 'Regenerate',
+    dailySummaryDoneCount: '{n} done',
+    dailySummarySourceLocal: 'Rest-day note',
+    dailySummaryRest: 'Nothing was checked off today — that says nothing about you. Rest counts too, and whatever has already started is still there tomorrow, one small piece at a time.',
+    dailySummaryRestDoing: 'Nothing was checked off today — that says nothing about you, and rest counts too. Already started: {titles}. Tomorrow can pick up just the smallest piece.',
+    dailySummaryHistory: 'Earlier wrap-ups',
+    dailySummarySetting: 'Daily 23:59 wrap-up in Stats',
+    dailySummarySettingHint: 'On, the day’s finishes go to your local model at 23:59 and it writes a short reward wrap-up in the stats view. A day with no finishes gets a local rest note instead — no AI call. Existing wrap-ups stay if you turn this off.',
   }
 
   // The zh summary binds number + measure word with no-break spaces so the
@@ -294,6 +307,19 @@
     aiTestOk: '已连接。模型：{model}',
     aiSave: '保存',
     aiSaved: '已保存',
+    dailySummaryTitle: '今日小结',
+    dailySummaryGenerating: '正在写今日小结…',
+    dailySummaryFailed: '今日小结暂时没写成：{error}',
+    dailySummaryEmptyHint: '23:59 后，这里会有一段今日小结：把今天完成的事说出来，算数。',
+    dailySummaryDisabledHint: '每日小结已关闭，可在 AI 设置里开启。',
+    dailySummaryRegenerate: '重新生成',
+    dailySummaryDoneCount: '完成 {n} 项',
+    dailySummarySourceLocal: '休息日小结',
+    dailySummaryRest: '今天没有勾选完成项——这不说明什么，休息也算数。已经开始的事还在那里，明天可以只挑最小的一块继续。',
+    dailySummaryRestDoing: '今天没有勾选完成项——这不说明什么，休息也算数。已经开始的事：{titles}，都已经起步了，明天只接着最小的一块继续就好。',
+    dailySummaryHistory: '往日小结',
+    dailySummarySetting: '每天 23:59 在统计页生成今日小结',
+    dailySummarySettingHint: '开启后，23:59 会把当天完成项发给本地模型，写一段奖励式小结放在统计页；当天没有完成项时只写本地休息小结，不调用 AI。关闭后已有小结保留。',
   }
 
   /**

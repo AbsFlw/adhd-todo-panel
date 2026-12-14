@@ -28,12 +28,22 @@ extension PanelController {
         return base
     }
 
+    /// The daily wrap-up switch. A store that has never seen the key (an
+    /// install from before the switch existed) means "on", matching the
+    /// registered default the page assumes for a missing field.
+    private func dailySummaryEnabledSnapshot() -> Bool {
+        Prefs.store.object(forKey: Prefs.dailySummaryEnabled) == nil
+            ? true
+            : Prefs.store.bool(forKey: Prefs.dailySummaryEnabled)
+    }
+
     private func aiSettingsSnapshot() -> [String: Any] {
         let store = Prefs.store
         return [
             "baseURL": normalizedAIBaseURL(store.string(forKey: Prefs.aiBaseURL) ?? ""),
             "model": (store.string(forKey: Prefs.aiModel) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
             "apiKey": (store.string(forKey: Prefs.aiApiKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            "dailySummaryEnabled": dailySummaryEnabledSnapshot(),
         ]
     }
 
@@ -48,6 +58,9 @@ extension PanelController {
         }
         if let apiKey = dictionary["apiKey"] as? String {
             store.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Prefs.aiApiKey)
+        }
+        if let dailySummaryEnabled = dictionary["dailySummaryEnabled"] as? Bool {
+            store.set(dailySummaryEnabled, forKey: Prefs.dailySummaryEnabled)
         }
     }
 

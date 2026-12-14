@@ -38,7 +38,19 @@
   var completionNote = TodoApp.document.completionNote
   var dayKeyOf = TodoApp.document.dayKeyOf
   var historyValue = TodoApp.document.historyValue
+  var dailySummariesValue = TodoApp.document.dailySummariesValue
+  var latestDailySummaryDay = TodoApp.document.latestDailySummaryDay
+  var withDailySummary = TodoApp.document.withDailySummary
+  var completedTitlesOnDay = TodoApp.document.completedTitlesOnDay
+  var dailyAiChat = TodoApp.ai.aiChat
+  var buildDailySummaryMessages = TodoApp.ai.buildDailySummaryMessages
+  var parseDailySummary = TodoApp.ai.parseDailySummary
   var msUntilTomorrow = TodoApp.stats.msUntilTomorrow
+  var msUntilSummaryTime = TodoApp.stats.msUntilSummaryTime
+  var dueSummaryDay = TodoApp.stats.dueSummaryDay
+  var dateOfDayKey = TodoApp.stats.dateOfDayKey
+  var xpThroughDay = TodoApp.stats.xpThroughDay
+  var streakOf = TodoApp.stats.streakOf
   var childCountLabel = TodoApp.stats.childCountLabel
   var findNode = TodoApp.tree.findNode
   var replaceNode = TodoApp.tree.replaceNode
@@ -142,6 +154,15 @@
     var statsClockState = React.useState(0)
     var statsClock = statsClockState[0]
     var setStatsClock = statsClockState[1]
+    // The 23:59 daily wrap-up: its generation status is view state (the
+    // summary itself is document history, shown only in the stats view),
+    // and the clock bump re-arms the timer for the next 23:59.
+    var dailySummaryStateState = React.useState({ phase: 'idle', day: null, error: '' })
+    var dailySummaryStatus = dailySummaryStateState[0]
+    var setDailySummaryStatus = dailySummaryStateState[1]
+    var summaryClockState = React.useState(0)
+    var summaryClock = summaryClockState[0]
+    var setSummaryClock = summaryClockState[1]
     // The archive starts folded away: finished rows are history, not to-dos,
     // and a wall of struck-through titles competes with the work still open.
     // It is view state only — the rows stay in the document either way.
@@ -184,6 +205,15 @@
     var aiSeqRef = React.useRef(0)
     var aiSettingsRef = React.useRef(aiSettings)
     var statsToggleRef = React.useRef(null)
+    // Daily wrap-up bookkeeping: which day (if any) is generating now, which
+    // day already failed this session (so a busy panel never hammers a dead
+    // endpoint — the stats view's regenerate button or the next launch is
+    // the retry), whether real AI settings have arrived yet, and the
+    // latest generator closure for the timer effect below.
+    var dailySummaryInFlightRef = React.useRef(null)
+    var dailySummaryFailedDayRef = React.useRef(null)
+    var aiSettingsLoadedRef = React.useRef(false)
+    var runDailySummaryRef = React.useRef(null)
     /** Where the list was scrolled to when the chart took the floor. */
     var scrollMemory = React.useRef(0)
 
@@ -222,6 +252,10 @@
     // and the requests can never disagree about which endpoint is live.
     React.useEffect(function () {
       var stop = native.onAISettings(function (value) {
+        // Until this first delivery lands, aiSettings still holds the
+        // built-in defaults — enough for a form, not enough for the
+        // unattended 23:59 call to trust as the user's endpoint.
+        aiSettingsLoadedRef.current = true
         setAiSettings(normalizeAiSettings(value))
       })
       bridge.aiSettingsGet()
@@ -372,6 +406,138 @@
         msUntilTomorrow())
       return function () { window.clearTimeout(timer) }
     }, [statsOpen, statsClock])
+
+    // ------------------------------------------------------ daily wrap-up --
+    // One generation at a time, for one due day. `force` (the stats view's
+    // regenerate button) replaces an existing entry and clears the
+    // session's failed mark; the automatic paths never retry a failure —
+    // a dead local model would otherwise be called on every keystroke.
+    var runDailySummary = function (day, force) {
+      if (typeof day !== 'string' || day === '') return
+      if (dailySummaryInFlightRef.current !== null) return
+      var snapshot = latest.current
+      var existing = dailySummariesValue(snapshot.dailySummaries)[day]
+      if (existing !== undefined && !force) return
+      if (!force && dailySummaryFailedDayRef.current === day) return
+      var settings = aiSettingsRef.current
+      if (settings.dailySummaryEnabled === false) return
+      var tally = historyValue(snapshot.history)
+      var count = tally[day] || 0
+      var dayEnd = dateOfDayKey(day)
+      var streak = dayEnd === null ? 0 : streakOf(snapshot.history, dayEnd)
+      var level = progressOf(xpThroughDay(snapshot.history, day)).level
+      var doingTitles = collectDoings(snapshot.tasks, 3).map(function (entry) {
+        return entry.trail
+          .map(function (node) { return node.title })
+          .concat(entry.node.title)
+          .join(' › ')
+      })
+      var storeSummary = function (text, source) {
+        dailySummaryFailedDayRef.current = null
+        var entry = {
+          text: text, at: Date.now(), count: count, streak: streak, level: level, source: source,
+        }
+        commit(function (current) {
+          return { ...current, dailySummaries: withDailySummary(current.dailySummaries, day, entry) }
+        })
+        setDailySummaryStatus({ phase: 'idle', day: null, error: '' })
+      }
+      if (count === 0) {
+        // No finishes, no AI call: a local rest note is stored instead, so
+        // the day still gets an entry (and the scheduler never asks the
+        // model to invent accomplishments). In-progress titles are named
+        // as already started, never as what is owed.
+        var restText = doingTitles.length > 0
+          ? t('dailySummaryRestDoing', { titles: doingTitles.join(lang === 'en' ? ', ' : '、') })
+          : t('dailySummaryRest')
+        storeSummary(restText, 'local')
+        return
+      }
+      var titles = completedTitlesOnDay(snapshot.completed, day, snapshot.completionLog)
+      var context = {
+        day: day,
+        count: count,
+        streak: streak,
+        level: level,
+        titles: titles.slice(0, 40),
+        titlesTruncated: titles.length > 40,
+        doingTitles: doingTitles,
+      }
+      dailySummaryInFlightRef.current = day
+      setDailySummaryStatus({ phase: 'generating', day: day, error: '' })
+      var handle = dailyAiChat(settings, buildDailySummaryMessages(lang, context))
+      var fail = function (error) {
+        dailySummaryInFlightRef.current = null
+        dailySummaryFailedDayRef.current = day
+        setDailySummaryStatus({
+          phase: 'failed',
+          day: day,
+          error: String(error !== null && typeof error === 'object' && error.message ? error.message : error),
+        })
+      }
+      handle.promise.then(function (content) {
+        if (dailySummaryInFlightRef.current !== day) return
+        dailySummaryInFlightRef.current = null
+        var text = null
+        try {
+          text = parseDailySummary(content)
+        } catch (error) {
+          fail(error)
+          return
+        }
+        storeSummary(text, 'ai')
+      }, function (error) {
+        if (dailySummaryInFlightRef.current !== day) return
+        if (error !== null && typeof error === 'object' && error.name === 'AbortError') {
+          dailySummaryInFlightRef.current = null
+          setDailySummaryStatus({ phase: 'idle', day: null, error: '' })
+          return
+        }
+        fail(error)
+      })
+    }
+    runDailySummaryRef.current = runDailySummary
+
+    /**
+     * The stats view's regenerate button: retry the failed day, or rewrite
+     * the newest AI entry. A local rest note is never sent to the model;
+     * the button is hidden for those in the view as well.
+     */
+    var regenerateDailySummary = function () {
+      if (aiSettingsRef.current.dailySummaryEnabled === false) return
+      if (dailySummaryInFlightRef.current !== null) return
+      var failedDay = dailySummaryFailedDayRef.current
+      var day = failedDay !== null
+        ? failedDay
+        : latestDailySummaryDay(latest.current.dailySummaries) || dueSummaryDay(new Date())
+      var existing = dailySummariesValue(latest.current.dailySummaries)[day]
+      if (existing !== undefined && existing.source === 'local') return
+      dailySummaryFailedDayRef.current = null
+      runDailySummaryRef.current(day, true)
+    }
+
+    // Catch up on load, then arm the next 23:59. The due day is yesterday
+    // at any normal launch time (so a missed 23:59 is generated then, once)
+    // and today from 23:59 on. The timer recomputes the due day when it
+    // fires, so a Mac that slept through 23:59 and wakes late still
+    // summarises the day that just ended. Turning the switch off disarms
+    // both paths; summaries already stored stay readable in Stats.
+    React.useEffect(function () {
+      if (phase !== 'ready' || !aiSettingsLoadedRef.current) return undefined
+      if (aiSettings.dailySummaryEnabled === false) return undefined
+      var due = dueSummaryDay(new Date())
+      if (dailySummariesValue(latest.current.dailySummaries)[due] === undefined) {
+        runDailySummaryRef.current(due, false)
+      }
+      var timer = window.setTimeout(function () {
+        var day = dueSummaryDay(new Date())
+        if (dailySummariesValue(latest.current.dailySummaries)[day] === undefined) {
+          runDailySummaryRef.current(day, false)
+        }
+        setSummaryClock(function (value) { return value + 1 })
+      }, msUntilSummaryTime(new Date()))
+      return function () { window.clearTimeout(timer) }
+    }, [phase, aiSettings, summaryClock])
 
     React.useEffect(function () {
       if (removed === null) return undefined
@@ -1228,6 +1394,10 @@
                       range: statsRange,
                       onRange: setStatsRange,
                       onClose: closeStats,
+                      dailySummaries: data.dailySummaries,
+                      dailySummaryState: dailySummaryStatus,
+                      dailySummaryEnabled: aiSettings.dailySummaryEnabled !== false,
+                      onRegenerateDailySummary: regenerateDailySummary,
                     })
                   : [
                     h(

@@ -9,6 +9,9 @@
   var historyBump = TodoApp.document.historyBump
   var xpValue = TodoApp.document.xpValue
   var syncDoing = TodoApp.document.syncDoing
+  var completionEntriesForNode = TodoApp.document.completionEntriesForNode
+  var appendCompletions = TodoApp.document.appendCompletions
+  var removeCompletions = TodoApp.document.removeCompletions
   /**
    * Find one node and its ancestor trail.
    * @param {any[]} nodes
@@ -212,6 +215,19 @@
       // Finishing a box finishes every row inside it, so the day is credited
       // with all of them, exactly like the experience award.
       history: historyBump(state.history, dayKeyAt(now), award),
+      // The same rows, titled, under the day they finished — the log the
+      // 23:59 wrap-up reads. It is filed by day here, at completion time,
+      // so nothing later (clearing the archive, deleting its rows) can
+      // take the day's record away with the UI.
+      completionLog: appendCompletions(
+        state.completionLog,
+        dayKeyAt(now),
+        completionEntriesForNode(
+          extracted.node,
+          found.trail.map(function (node) { return node.title }),
+          now,
+        ),
+      ),
     }
   }
 
@@ -244,6 +260,12 @@
       // the points back — the same day the archive row was stamped with, which
       // is also the day a backfilled tally counted it on.
       history: historyBump(state.history, dayKeyAt(entry.at), -awardOf(entry.task)),
+      // ...and its titled rows leave that day's log with the same ids, so
+      // the wrap-up never celebrates work that is open again.
+      completionLog: removeCompletions(
+        state.completionLog,
+        completionEntriesForNode(entry.task, [], 0).map(function (row) { return row.id }),
+      ),
     }
   }
 

@@ -1151,6 +1151,117 @@
   border-radius: 12px;
 }
 
+/* ------------------------------------------------------------- daily wrap-up
+ * The 23:59 reward summary at the foot of the statistics view: a soft
+ * accent entry with its day-end snapshot as chips, earlier days as a
+ * quiet diary underneath. Same calm tokens as the rest of the sheet.
+ */
+
+.dtl-dailySummary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--calm-line);
+}
+
+.dtl-dailySummaryEntry {
+  padding: 12px 14px;
+  background: var(--calm-accent-soft);
+  border-radius: 14px;
+}
+
+.dtl-dailySummaryEntry[data-source='local'] {
+  background: color-mix(in srgb, var(--dtl-ink) 5%, transparent);
+}
+
+.dtl-dailySummaryHead,
+.dtl-dailySummaryPrevHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.dtl-dailySummaryDate {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--calm-accent-text);
+}
+
+.dtl-dailySummaryPrevHead .dtl-dailySummaryDate {
+  font-size: 12.5px;
+  color: var(--dtl-dim);
+}
+
+.dtl-dailySummaryChip {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--calm-accent-text);
+  background: var(--dtl-panel);
+  border: 1px solid color-mix(in srgb, var(--calm-accent) 35%, transparent);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.dtl-dailySummaryChipLocal { color: var(--dtl-dim); border-color: var(--calm-line); }
+
+.dtl-dailySummaryText {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.dtl-dailySummaryPrevText {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--dtl-dim);
+  overflow-wrap: anywhere;
+}
+
+.dtl-dailySummaryPrev {
+  padding: 8px 2px 2px;
+  border-top: 1px solid var(--calm-line);
+}
+
+.dtl-dailySummaryHistoryTitle {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--dtl-dim);
+}
+
+.dtl-dailySummaryHint,
+.dtl-dailySummaryStatus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--dtl-dim);
+}
+
+.dtl-dailySummaryFailed {
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--calm-warn-ink);
+  background: var(--calm-warn-bg);
+  border-radius: 12px;
+}
+
+.dtl-dailySummaryFailedText { margin: 0 0 8px; overflow-wrap: anywhere; }
+
+.dtl-dailySummaryRegen { min-height: 34px; margin-top: 8px; }
+
+.dtl-dailySummaryFailed .dtl-dailySummaryRegen { margin-top: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .dtl-flash > .dtl-row { animation: none; }
   .dtl-checkOn { animation: none; }

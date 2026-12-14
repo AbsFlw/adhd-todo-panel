@@ -42,6 +42,7 @@ enum Prefs {
     static let aiBaseURL = "aiBaseURL"
     static let aiModel = "aiModel"
     static let aiApiKey = "aiApiKey"
+    static let dailySummaryEnabled = "dailySummaryEnabled"
 
     static var store: UserDefaults { UserDefaults.standard }
 
@@ -58,6 +59,9 @@ enum Prefs {
             aiBaseURL: "http://127.0.0.1:8000/v1",
             aiModel: "",
             aiApiKey: "",
+            // The 23:59 daily wrap-up in the stats view, on unless the
+            // user turned it off in AI settings.
+            dailySummaryEnabled: true,
         ])
     }
 }

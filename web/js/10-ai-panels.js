@@ -272,8 +272,16 @@
     var testingState = React.useState(false)
     var testing = testingState[0]
     var setTesting = testingState[1]
+    var dailyState = React.useState(props.settings.dailySummaryEnabled !== false)
+    var dailyEnabled = dailyState[0]
+    var setDailyEnabled = dailyState[1]
     var collected = function () {
-      return normalizeAiSettings({ baseURL: baseURL, model: model, apiKey: apiKey })
+      return normalizeAiSettings({
+        baseURL: baseURL,
+        model: model,
+        apiKey: apiKey,
+        dailySummaryEnabled: dailyEnabled,
+      })
     }
     var test = function () {
       if (testing) return
@@ -337,6 +345,19 @@
         autocomplete: 'off',
         onChange: function (event) { setApiKey(event.target.value) },
       }),
+      h(
+        'label',
+        { className: 'dtl-aiCheck' },
+        h('input', {
+          type: 'checkbox',
+          className: 'dtl-aiCheckInput',
+          checked: dailyEnabled,
+          'aria-describedby': 'dtl-ai-daily-hint',
+          onChange: function (event) { setDailyEnabled(event.target.checked) },
+        }),
+        h('span', { className: 'dtl-aiCheckLabel' }, t('dailySummarySetting')),
+      ),
+      h('p', { id: 'dtl-ai-daily-hint', className: 'dtl-aiHint' }, t('dailySummarySettingHint')),
       status !== null
         ? h(
             'p',

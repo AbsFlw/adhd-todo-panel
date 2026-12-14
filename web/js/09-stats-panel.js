@@ -18,6 +18,9 @@
   var statsSummary = TodoApp.stats.statsSummary
   var historyDays = TodoApp.document.historyDays
   var historyValue = TodoApp.document.historyValue
+  var dailySummariesValue = TodoApp.document.dailySummariesValue
+  var dateOfDayKey = TodoApp.stats.dateOfDayKey
+  var dayText = TodoApp.stats.dayText
   // ------------------------------------------------------------ statistics --
 
   /** @param {number} size @returns {import('react').ReactElement} rising bars, for the statistics toggle. */
@@ -59,6 +62,163 @@
         },
         props.value,
       ),
+    )
+  }
+
+  /**
+   * The 23:59 daily wrap-up, at the foot of the statistics view.
+   *
+   * It lives here and nowhere else by design: no popup interrupts the
+   * evening, and no notification chases the user — the reward is waiting
+   * in the same place as the chart when they come to look. The newest
+   * entry carries its day-end snapshot as chips (finished rows, experience,
+   * streak, level); earlier days stay readable below it as a plain diary.
+   * A failed generation keeps its error here with a regenerate button —
+   * the one place a retry is ever offered, since the scheduler itself
+   * only ever tries once per session per day.
+   */
+  function DailySummarySection(props) {
+    var t = props.t
+    var months = props.months
+    var all = dailySummariesValue(props.summaries)
+    // Day keys sort lexicographically, newest first.
+    var days = Object.keys(all).sort().reverse()
+    var latestDay = days.length > 0 ? days[0] : null
+    var latest = latestDay === null ? null : all[latestDay]
+    var previousDays = days.slice(1, 8)
+    var generatingDay = props.summaryState !== null && props.summaryState !== undefined
+      && props.summaryState.phase === 'generating' ? props.summaryState.day : null
+    var failed = props.summaryState !== null && props.summaryState !== undefined
+      && props.summaryState.phase === 'failed' ? props.summaryState : null
+    var dateText = function (day) {
+      var date = dateOfDayKey(day)
+      return date === null ? day : dayText(date, months, t)
+    }
+    var regenerateButton = h(
+      'button',
+      {
+        type: 'button',
+        className: 'dtl-ghostButton dtl-dailySummaryRegen',
+        onClick: props.onRegenerate,
+      },
+      t('dailySummaryRegenerate'),
+    )
+    var latestNode = null
+    if (latest !== null) {
+      var chips = []
+      if (latest.count > 0) {
+        chips.push(h('span', { key: 'done', className: 'dtl-dailySummaryChip' },
+          t('dailySummaryDoneCount', { n: latest.count })))
+        chips.push(h('span', { key: 'xp', className: 'dtl-dailySummaryChip' },
+          t('xpGain', { n: latest.count })))
+      }
+      if (latest.streak > 0) {
+        chips.push(h('span', { key: 'streak', className: 'dtl-dailySummaryChip' },
+          t('statsStreak') + ' ' + t('statsStreakDays', { n: latest.streak })))
+      }
+      if (latest.level > 0) {
+        chips.push(h('span', { key: 'level', className: 'dtl-dailySummaryChip' },
+          t('xpLevel', { level: latest.level })))
+      }
+      if (latest.source === 'local') {
+        chips.push(h('span', { key: 'local', className: 'dtl-dailySummaryChip dtl-dailySummaryChipLocal' },
+          t('dailySummarySourceLocal')))
+      }
+      latestNode = h(
+        'div',
+        {
+          className: 'dtl-dailySummaryEntry',
+          'data-day': latestDay,
+          'data-source': latest.source,
+        },
+        h(
+          'div',
+          { className: 'dtl-dailySummaryHead' },
+          h('span', { className: 'dtl-dailySummaryDate' }, dateText(latestDay)),
+          chips,
+        ),
+        h('p', { className: 'dtl-dailySummaryText' }, latest.text),
+        // A local rest note has nothing to regenerate (the AI is never
+        // called for an empty day), and a disabled wrap-up is not
+        // re-enabled by a button; regenerating an AI entry replaces it.
+        latest.source !== 'local' && props.enabled && generatingDay !== latestDay && props.onRegenerate
+          ? regenerateButton
+          : null,
+      )
+    }
+    var previousNodes = previousDays.map(function (day) {
+      var entry = all[day]
+      return h(
+        'div',
+        {
+          key: day,
+          className: 'dtl-dailySummaryPrev',
+          'data-day': day,
+          'data-source': entry.source,
+        },
+        h(
+          'div',
+          { className: 'dtl-dailySummaryPrevHead' },
+          h('span', { className: 'dtl-dailySummaryDate' }, dateText(day)),
+          entry.count > 0
+            ? h('span', { className: 'dtl-dailySummaryChip' },
+                t('dailySummaryDoneCount', { n: entry.count }))
+            : null,
+          entry.source === 'local'
+            ? h('span', { className: 'dtl-dailySummaryChip dtl-dailySummaryChipLocal' },
+                t('dailySummarySourceLocal'))
+            : null,
+        ),
+        h('p', { className: 'dtl-dailySummaryPrevText' }, entry.text),
+      )
+    })
+    return h(
+      'section',
+      {
+        className: 'dtl-dailySummary',
+        'aria-label': t('dailySummaryTitle'),
+        'data-daily-summary': latestDay === null ? '' : latestDay,
+      },
+      h(
+        'div',
+        { className: 'dtl-statsHead' },
+        h(
+          'h2',
+          { className: 'dtl-blockTitle' },
+          h('span', { className: 'dtl-blockMark', 'aria-hidden': true }),
+          h('span', null, t('dailySummaryTitle')),
+        ),
+        h('span', { className: 'dtl-rule', 'aria-hidden': true }),
+      ),
+      generatingDay !== null
+        ? h(
+            'p',
+            { className: 'dtl-dailySummaryStatus', role: 'status' },
+            h('span', { className: 'dtl-aiSpinner', 'aria-hidden': true }),
+            h('span', null, t('dailySummaryGenerating')),
+          )
+        : null,
+      failed !== null
+        ? h(
+            'div',
+            { className: 'dtl-dailySummaryFailed', role: 'alert' },
+            h('p', { className: 'dtl-dailySummaryFailedText' },
+              t('dailySummaryFailed', { error: failed.error })),
+            props.onRegenerate ? regenerateButton : null,
+          )
+        : null,
+      latestNode,
+      latest === null && generatingDay === null && failed === null
+        ? h(
+            'p',
+            { className: 'dtl-dailySummaryHint' },
+            props.enabled ? t('dailySummaryEmptyHint') : t('dailySummaryDisabledHint'),
+          )
+        : null,
+      previousDays.length > 0
+        ? h('p', { className: 'dtl-dailySummaryHistoryTitle' }, t('dailySummaryHistory'))
+        : null,
+      previousNodes,
     )
   }
 
@@ -209,6 +369,14 @@
         }),
       ),
       h('p', { className: 'dtl-statsNote' }, t(STATS_UNIT[unit] || STATS_UNIT.day)),
+      h(DailySummarySection, {
+        t: t,
+        months: months,
+        summaries: props.dailySummaries,
+        summaryState: props.dailySummaryState,
+        enabled: props.dailySummaryEnabled !== false,
+        onRegenerate: props.onRegenerateDailySummary,
+      }),
     )
   }
 
@@ -216,5 +384,6 @@
     ChartGlyph: ChartGlyph,
     StatMetric: StatMetric,
     StatsPanel: StatsPanel,
+    DailySummarySection: DailySummarySection,
   }
 })()
