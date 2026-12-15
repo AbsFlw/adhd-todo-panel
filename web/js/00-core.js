@@ -22,7 +22,7 @@
   /** Debounce before a document change is written. */
   var SAVE_DELAY = 300
   /** How many in-progress tasks the folded chip names (the rest are counted). */
-  var FOLDED_DOING_LIMIT = 2
+  var FOLDED_DOING_LIMIT = 3
 
   TodoApp.core = {
     React: React,

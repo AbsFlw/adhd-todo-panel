@@ -3,9 +3,9 @@
  * Loaded last (after dense.css) so it only overrides earlier layers.
  * Folding is what happens when attention leaves the panel, and the calm
  * design's whole point is that the work in hand stays visible without
- * opening anything: so while folded, up to two tasks marked in progress
+ * opening anything: so while folded, up to three tasks marked in progress
  * get one quiet line each under the badge — tag, title with the ancestor
- * path — and anything beyond the two rides on the last line as a "+N
+ * path — and anything beyond the three rides on the last line as a "+N
  * more". Pressing a line unfolds the panel. With nothing in progress
  * there are no lines and the chip is its old compact self.
  *

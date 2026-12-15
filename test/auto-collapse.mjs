@@ -8,7 +8,7 @@
  * sheet is open, because the text those hold lives in components that
  * unmounting would discard.
  *
- * While folded, the chip carries up to two extra lines: the first two
+ * While folded, the chip carries up to three extra lines: the first three
  * tasks marked in progress — paths included for deep leaves, ellipsized
  * when long, a quiet count of any further in-progress tasks on the last
  * line — and pressing a line unfolds the panel again. With nothing in
@@ -294,9 +294,9 @@ const flow = {
       await page.waitState((s) => s.collapsed === true, 'folded by a real blur after the grace')
     })
 
-    // Folded with doing tasks buried in a subtree and a third one loose
-    // at the top level: two lines show the deep leaves with their paths,
-    // the third is counted quietly instead of listed.
+    // Folded with doing tasks buried in a subtree and two loose at the
+    // top level: three lines show the tasks in tree order with their paths,
+    // the fourth is counted quietly instead of listed.
     await page.load(documentWith([
       node('box', 'Box', {
         children: [
@@ -305,15 +305,16 @@ const flow = {
         ],
       }),
       node('solo', 'Solo', { doing: true }),
+      node('extra', 'Extra', { doing: true }),
     ], { collapsed: true }))
 
-    await test('deep doing tasks show with their paths, a third as "+N more"', async () => {
+    await test('deep doing tasks show with their paths, a fourth as "+N more"', async () => {
       const view = await page.foldView()
-      assertEqual(view.rows, 2, 'two doing lines, never more')
-      assertEqual(view.titles, ['Box › Box lid', 'Box › Box tape'], 'the first two doing tasks, paths included')
+      assertEqual(view.rows, 3, 'three doing lines, never more')
+      assertEqual(view.titles, ['Box › Box lid', 'Box › Box tape', 'Solo'], 'the first three doing tasks, paths included')
       assertEqual(view.title, 'Box › Box lid', 'the first line is the first doing task')
       assertEqual(view.tooltip, 'Box › Box lid', 'the tooltip carries the whole path')
-      assertEqual(view.more, '还有 1 件', 'the third in-progress task, counted')
+      assertEqual(view.more, '还有 1 件', 'the fourth in-progress task, counted')
       await page.screenshot('fold-doing-deep.png')
     })
 
@@ -323,23 +324,24 @@ const flow = {
       assertEqual((await page.foldView()).collapsed, false, 'the card unfolded')
     })
 
-    // Exactly at the limit: two doing tasks, two lines, nothing counted.
+    // Exactly at the limit: three doing tasks, three lines, nothing counted.
     await page.load(documentWith([
       node('a', 'Alpha', { doing: true }),
       node('b', 'Beta', { doing: true }),
-      node('c', 'Gamma'),
+      node('c', 'Gamma', { doing: true }),
+      node('d', 'Delta'),
     ], { collapsed: true }))
 
-    await test('exactly two doing tasks fill both lines with no "+N more"', async () => {
+    await test('exactly three doing tasks fill all lines with no "+N more"', async () => {
       const view = await page.foldView()
-      assertEqual(view.rows, 2, 'two doing lines')
-      assertEqual(view.titles, ['Alpha', 'Beta'], 'both doing tasks named, tree order')
+      assertEqual(view.rows, 3, 'three doing lines')
+      assertEqual(view.titles, ['Alpha', 'Beta', 'Gamma'], 'all three doing tasks named, tree order')
       assertEqual(view.more, null, 'nothing beyond the limit to count')
     })
 
-    await test('pressing the second doing line unfolds too', async () => {
-      await page.click('.dtl-foldDoing:nth-of-type(2), .dtl-foldDoing:last-of-type')
-      await page.waitState((s) => s.collapsed === false, 'unfolded by the second line')
+    await test('pressing the third doing line unfolds too', async () => {
+      await page.click('.dtl-foldDoing:nth-of-type(3), .dtl-foldDoing:last-of-type')
+      await page.waitState((s) => s.collapsed === false, 'unfolded by the third line')
       assertEqual((await page.foldView()).collapsed, false, 'the card unfolded')
     })
 

@@ -218,7 +218,7 @@
    * Up to `limit` tasks actually in hand, in tree order, with ancestor trails.
    *
    * Same leaf-only rule as findFirstDoing. The folded chip names at most
-   * FOLDED_DOING_LIMIT of them — enough to see both pieces of work in hand
+   * FOLDED_DOING_LIMIT of them — enough to see the pieces of work in hand
    * at a glance without the chip growing a list of its own; anything beyond
    * the limit is reported as a count by the caller.
    * @param {any[]} nodes
